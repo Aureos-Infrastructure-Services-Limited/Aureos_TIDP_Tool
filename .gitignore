@@ -1,0 +1,11 @@
+# Editor / OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local tooling / config
+.claude/
+
+# Logs & deps (none expected for this static site, but just in case)
+*.log
+node_modules/

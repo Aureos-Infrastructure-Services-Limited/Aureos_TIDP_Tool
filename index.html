@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="assets/css/main.css">
+  <link rel="icon" href="https://www.aureos.com/wp-content/uploads/2025/02/AUREOS-FAVicon_512px-x-512px-150x150.png" sizes="32x32">
+  <title>Aureos TIDP Tool</title>
+
+  <!-- App scripts. Order matters: config + libs first, app.js last. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.0/xlsx.full.min.js" defer></script>
+  <script src="js/config.js" defer></script>
+  <script src="js/login.js" defer></script>
+  <script src="js/accApi.js" defer></script>
+  <script src="js/sharepoint.js" defer></script>
+  <script src="js/cache.js" defer></script>
+  <script src="js/conflict.js" defer></script>
+  <script src="js/richselect.js" defer></script>
+  <script src="js/importer.js" defer></script>
+  <script src="js/grid.js" defer></script>
+  <script src="js/upload.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <div class="top-bar">
+    <img src="https://www.aureos.com/wp-content/themes/keltbray/assets/img/logo/AUREOS_logo_wh.svg"
+         class="logo logo--white" alt="Aureos Logo">
+    <div class="title"><h2>TIDP Tool</h2></div>
+    <div class="profile-container" id="profileMenu">
+      <img id="userPic" src="https://images.profile.autodesk.com/default/user_X58.png" alt="Profile" class="profile-pic" />
+      <div class="dropdown-menu" id="dropdown">
+        <div><strong>User:</strong> <p id="userName"></p></div>
+        <div><strong>Email:</strong> <p id="userEmail"></p></div>
+        <div class="logout" onclick="logout()">Logout</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="loadingScreen">
+    <div class="loading-panel">
+      <div class="loading-spinner-circle"></div>
+      <div class="loading-title">Loading TIDP tool…</div>
+      <ul class="loading-steps" id="loadingSteps">
+        <li class="step pending" data-step="auth"><span class="step-icon"></span><span class="step-label">Authenticating with Autodesk</span></li>
+        <li class="step pending" data-step="projects"><span class="step-icon"></span><span class="step-label">Loading projects</span></li>
+        <li class="step pending" data-step="meta"><span class="step-icon"></span><span class="step-label">Loading project metadata</span></li>
+        <li class="step pending" data-step="tidp"><span class="step-icon"></span><span class="step-label">Loading TIDP</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Project + Company selection -->
+  <div class="form-container">
+    <h3 class="containerH2">Select a project and company</h3>
+    <label class="projectLabel" for="projectSearch">Project</label>
+    <div class="combo" id="projectCombo">
+      <input type="text" id="projectSearch" class="form-dropdown combo-input"
+             placeholder="Loading projects…" autocomplete="off" disabled>
+      <div class="combo-list" id="projectList" hidden></div>
+    </div>
+
+    <div id="subProjectRow" hidden>
+      <label class="projectLabel" for="input_subproject">Sub-project</label>
+      <select class="form-dropdown" id="input_subproject" disabled><option value="">Select a sub-project…</option></select>
+    </div>
+
+    <label class="projectLabel" for="input_company">Company</label>
+    <select class="form-dropdown" id="input_company" disabled><option value="">Select a project first…</option></select>
+    <div id="accessNote" class="access-note"></div>
+
+    <button class="submittButton" id="openTidpBtn" disabled>Open TIDP</button>
+  </div>
+
+  <!-- TIDP editor -->
+  <div class="form-container" id="tidpSection" hidden>
+    <div class="tidp-toolbar">
+      <div>
+        <h3 class="containerH2" id="tidpHeading"></h3>
+        <div id="targetFolderLabel" class="target-label"></div>
+      </div>
+      <div class="tidp-toolbar__right">
+        <span id="saveStatus" class="save-status save-status--idle">—</span>
+        <button type="button" class="btn" id="addRowBtn">+ Add row</button>
+        <button type="button" class="btn" id="addHeadingBtn">+ Add heading</button>
+        <button type="button" class="btn" id="importBtn">Import Excel</button>
+        <input type="file" id="importInput" accept=".xlsx" hidden>
+        <button type="button" class="btn" id="genNumbersBtn">Gen. numbers</button>
+        <button type="button" class="btn" id="saveBtn">Save</button>
+        <button type="button" class="btn" id="validateBtn">Validate</button>
+        <button type="button" class="btn btn--upload" id="uploadBtn">Check &amp; Upload to Forma</button>
+      </div>
+    </div>
+
+    <div class="tidp-table-wrap">
+      <table class="tidp-table" id="tidpTable">
+        <thead id="tidpTableHead"></thead>
+        <tbody id="tidpTableBody"></tbody>
+      </table>
+    </div>
+
+  </div>
+
+  <div id="appInfo"></div>
+
+  <!-- Log: a fixed right-side drawer, hidden by default, opened via the tab. -->
+  <button type="button" id="logToggle" class="log-toggle" title="Show log">Log</button>
+  <div id="uploadLogPanel" class="log-drawer" hidden>
+    <div class="upload-log-panel__header">
+      <span>Log</span>
+      <span>
+        <button type="button" class="upload-log-panel__clear" onclick="document.getElementById('uploadLog').replaceChildren()">Clear</button>
+        <button type="button" class="upload-log-panel__clear" id="logClose">Close</button>
+      </span>
+    </div>
+    <div id="uploadLog" class="upload-log"></div>
+  </div>
+</body>
+</html>
