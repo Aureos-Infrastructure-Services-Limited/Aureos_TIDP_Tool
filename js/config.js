@@ -11,7 +11,7 @@
 const CONFIG = {
   app: {
     name: 'Aureos TIDP Tool',
-    version: 'v2.0.0-dev',
+    version: 'v2.0.1',
   },
 
   // ---- Autodesk Platform Services (APS / ACC / Forma) ----

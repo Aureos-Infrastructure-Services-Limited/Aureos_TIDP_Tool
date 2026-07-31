@@ -16,6 +16,7 @@ const Grid = (() => {
     templates: [],
     statusOptions: [],
     docClassificationOptions: [],
+    extraFields: [],    // opt-in ACC custom-attribute columns (TIDP_Extra_Columns)
   };
   let onChange = () => {};
   let onStructureChange = () => {};
@@ -28,7 +29,8 @@ const Grid = (() => {
       id: newId(),
       titleLine: '', fileDescription: '', status: '', documentClassification: '',
       templateUrn: '', templateName: '',
-      iia: {},  // Information Identification values keyed by naming-standard field name
+      iia: {},    // Information Identification values keyed by naming-standard field name
+      extra: {},  // opt-in custom-attribute values keyed by ACC attribute name
       targetFolderUrn: '', targetFolderName: '',
       uploaded: false, accFileUrn: null, uploadedAt: null, uploadError: null,
     };
@@ -77,8 +79,13 @@ const Grid = (() => {
     return `<button type="button" class="cell-select${empty ? ' cell-select--empty' : ''}" data-field="${field}"${disabled ? ' disabled' : ''}>${escapeHtml(display || '—')}</button>`;
   }
 
-  // A naming-standard (Information Identification) field uses the key "iia:<name>".
+  // A naming-standard (Information Identification) field uses the key "iia:<name>";
+  // an opt-in custom-attribute column uses "extra:<name>".
   function iiaName(field) { return field.indexOf('iia:') === 0 ? field.slice(4) : null; }
+  function extraName(field) { return field.indexOf('extra:') === 0 ? field.slice(6) : null; }
+
+  // Extra columns that actually resolved to an ACC attribute — the only ones rendered.
+  function usableExtras() { return (meta.extraFields || []).filter(f => !f.unavailable); }
 
   // Option set for a dropdown field as [{ value, title, description }]:
   // title is shown (top line + collapsed display), value is stored on the row.
@@ -97,12 +104,19 @@ const Grid = (() => {
       const f = (meta.namingFields || []).find(x => x.name === name);
       return f ? f.options.map(o => ({ value: o.value, title: o.value, description: o.description })) : [];
     }
+    const xname = extraName(field);
+    if (xname) {
+      const f = usableExtras().find(x => x.name === xname);
+      return f ? f.options.map(o => ({ value: o.value, title: o.value, description: o.description })) : [];
+    }
     return [];
   }
 
   function valueForField(field, row) {
     const name = iiaName(field);
     if (name) return (row.iia && row.iia[name]) || '';
+    const xname = extraName(field);
+    if (xname) return (row.extra && row.extra[xname]) || '';
     return row[field] || '';
   }
 
@@ -120,14 +134,19 @@ const Grid = (() => {
     return '<span class="badge badge--pending">Not uploaded</span>';
   }
 
-  // Fixed left-hand columns + (dynamic naming columns) + derived/status/actions.
+  // Fixed left + (opt-in extra columns) + (dynamic naming columns) + derived/status/actions.
+  // Extras sit with the other descriptive columns, keeping the naming (IIA) fields
+  // together at the right-hand end where they read as the file name.
   const FIXED_LEFT = ['#', 'Title Line', 'File Description', 'Status', 'Doc Classification', 'Template'];
-  function totalCols() { return FIXED_LEFT.length + (meta.namingFields || []).length + 3; } // + File name, Upload, actions
+  function totalCols() {
+    return FIXED_LEFT.length + usableExtras().length + (meta.namingFields || []).length + 3;
+  } // + File name, Upload, actions
 
   function renderHeader() {
     if (!thead) thead = document.getElementById('tidpTableHead');
     if (!thead) return;
     const cols = FIXED_LEFT
+      .concat(usableExtras().map(f => f.name))
       .concat((meta.namingFields || []).map(f => f.name))
       .concat(['File name', 'Upload', '']);
     thead.innerHTML = '<tr>' + cols.map(c => `<th>${escapeHtml(c)}</th>`).join('') + '</tr>';
@@ -152,6 +171,15 @@ const Grid = (() => {
         : `<td>${cellSelectHtml(field, val, d)}</td>`;
     }).join('');
 
+    // Opt-in custom-attribute cells: dropdown when ACC defines a value list, else free text.
+    const extraCells = usableExtras().map(f => {
+      const field = 'extra:' + f.name;
+      const val = (row.extra && row.extra[f.name]) || '';
+      return f.freeText
+        ? `<td>${textHtml(field, val, d)}</td>`
+        : `<td>${cellSelectHtml(field, val, d)}</td>`;
+    }).join('');
+
     return `<tr data-row-id="${row.id}" class="${d ? 'row--locked' : ''}">
       <td class="col-num drag-handle" draggable="true" title="Drag to reorder">${num}</td>
       <td>${textHtml('titleLine', row.titleLine, d)}</td>
@@ -159,6 +187,7 @@ const Grid = (() => {
       <td>${cellSelectHtml('status', displayForField('status', row), d)}</td>
       <td>${cellSelectHtml('documentClassification', displayForField('documentClassification', row), d)}</td>
       <td>${cellSelectHtml('templateUrn', displayForField('templateUrn', row), d)}</td>
+      ${extraCells}
       ${iiaCells}
       <td class="col-filename"><code>${escapeHtml(buildFileName(row))}</code></td>
       <td class="col-status">${statusBadge(row)}</td>
@@ -230,6 +259,13 @@ const Grid = (() => {
       }
       row.iia[name] = val;
       refreshDerived(tr, row);
+      onChange(row);
+      return;
+    }
+    const xname = extraName(field);
+    if (xname) {
+      if (!row.extra) row.extra = {};
+      row.extra[xname] = e.target.value;
     } else {
       row[field] = e.target.value;
     }
@@ -245,10 +281,14 @@ const Grid = (() => {
       const field = btn.dataset.field;
       RichSelect.open(btn, optionsForField(field), valueForField(field, row), (value, opt) => {
         const name = iiaName(field);
+        const xname = extraName(field);
         if (name) {
           if (!row.iia) row.iia = {};
           row.iia[name] = value;
           refreshDerived(tr, row);
+        } else if (xname) {
+          if (!row.extra) row.extra = {};
+          row.extra[xname] = value;
         } else {
           row[field] = value;
           if (field === 'templateUrn') row.templateName = opt ? opt.title : '';

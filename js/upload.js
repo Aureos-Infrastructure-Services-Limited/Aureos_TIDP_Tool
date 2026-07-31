@@ -63,6 +63,17 @@ const Upload = (() => {
     if (statusId && status) payload.push({ id: statusId.id, value: status });
     if (docId && docClassification) payload.push({ id: docId.id, value: docClassification });
 
+    // Opt-in extra columns (TIDP_Extra_Columns). Resolved by name against THIS
+    // folder's definitions, so the id is always right for the folder being written
+    // to — even if the grid's column set came from a different folder. Empty values
+    // are skipped rather than blanking the attribute.
+    Object.entries(fields.extra || {}).forEach(([name, value]) => {
+      const v = String(value == null ? '' : value).trim();
+      if (!v) return;
+      const def = findByName(name, defs);
+      if (def) payload.push({ id: def.id, value: v });
+    });
+
     const resp = await fetch(
       `https://developer.api.autodesk.com/bim360/docs/v1/projects/${projectId}/versions/${versionUrn}/custom-attributes:batch-update`,
       {
@@ -109,6 +120,7 @@ const Upload = (() => {
         fileDescription: row.fileDescription,
         status: row.status,
         documentClassification: row.documentClassification,
+        extra: row.extra,
         fileName,
       },
       defs, defaults

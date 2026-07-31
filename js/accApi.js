@@ -211,13 +211,76 @@ async function loadNamingFromWip(token, projectId, wipFolderId) {
   return { namingFields: buildNamingFields(def), namingDelimiter: def.delimiter || '-' };
 }
 
-// Status + Document Classification options for a folder (project-level attributes).
-async function loadDocAttributeOptions(token, projectId, folderId) {
+// Status + Document Classification options for a folder (project-level attributes),
+// plus any extra columns the project opts into. One custom-attribute-definitions
+// fetch serves all three.
+async function loadDocAttributeOptions(token, projectId, folderId, extraNames, namingFields) {
   const attrs = await getItemCustomDetails(token, projectId, folderId);
   return {
     statusOptions: extractAttributeOptions((attrs || []).find(a => a && a.name === 'Status')),
     docClassificationOptions: extractAttributeOptions((attrs || []).find(a => a && a.name === 'Document Classification')),
+    extraFields: resolveExtraFields(extraNames, attrs, namingFields),
   };
+}
+
+// Attributes that already have their own dedicated grid column — an extra column
+// naming one of these would render it twice.
+const CORE_ATTRIBUTE_NAMES = [
+  'Title Line 1', 'Revision', 'File Description', 'Status', 'Document Classification',
+];
+
+// The project's opted-in extra columns, from the framework list's TIDP_Extra_Columns.
+// Accepts a JSON array (["Project Stage"]) or a comma-separated string, so a
+// doc controller can type either into SharePoint. Blank/absent -> [].
+function parseExtraColumnNames(entry) {
+  const raw = entry && entry.TIDP_Extra_Columns;
+  if (!raw) return [];
+  const s = String(raw).trim();
+  if (!s) return [];
+  let names = [];
+  try {
+    const parsed = JSON.parse(s);
+    names = Array.isArray(parsed)
+      ? parsed.map(v => (typeof v === 'string' ? v : v && v.name))
+      : [];
+  } catch (e) {
+    names = s.split(','); // not JSON — treat as a plain comma-separated list
+  }
+  return names.map(n => String(n || '').trim()).filter(Boolean);
+}
+
+// Match each opted-in column name to its ACC custom-attribute definition on the
+// target folder. ACC owns the type/options/id; SharePoint only says WHICH columns
+// to show. A name with no matching definition can't be written to ACC, so it's
+// dropped with a reason (surfaced in the tool log rather than failing silently).
+function resolveExtraFields(names, attrs, namingFields) {
+  const namingNames = (namingFields || []).map(f => String(f.name).toLowerCase());
+  const skip = CORE_ATTRIBUTE_NAMES.map(n => n.toLowerCase()).concat(namingNames);
+  const seen = new Set();
+  const fields = [];
+
+  (names || []).forEach(name => {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (skip.includes(key)) {
+      fields.push({ name, unavailable: 'already shown as a built-in column' });
+      return;
+    }
+    const def = (attrs || []).find(a => a && String(a.name).toLowerCase() === key);
+    if (!def) {
+      fields.push({ name, unavailable: 'not defined as a custom attribute on this folder in ACC' });
+      return;
+    }
+    const options = extractAttributeOptions(def);
+    fields.push({
+      name: def.name,           // ACC's spelling wins, so the header matches ACC
+      id: def.id,
+      options,
+      freeText: !options.length,
+    });
+  });
+  return fields;
 }
 
 // --- Single (non-framework) project ---
@@ -236,8 +299,13 @@ async function loadSingleProject(token, projectId, framework) {
   let templates = [];
   if (templateFolderId) templates = await getTemplateFiles(token, projectId, templateFolderId);
 
-  let opts = { statusOptions: [], docClassificationOptions: [] };
-  if (targetFolders.length) opts = await loadDocAttributeOptions(token, projectId, targetFolders[0].folderID);
+  const extraNames = parseExtraColumnNames(framework && framework.data && framework.data[0]);
+  let opts = { statusOptions: [], docClassificationOptions: [], extraFields: [] };
+  if (targetFolders.length) {
+    opts = await loadDocAttributeOptions(
+      token, projectId, targetFolders[0].folderID, extraNames, naming.namingFields
+    );
+  }
 
   const companies = targetFolders
     .filter(f => /wip/i.test(f.folderPath || ''))
@@ -291,7 +359,12 @@ async function loadFrameworkBase(token, projectId, framework) {
   });
   subProjects.sort((a, b) => (a.region || '').localeCompare(b.region || '') || a.name.localeCompare(b.name));
 
-  return { isFramework: true, subProjects, childFolders, templateFolderId, templates };
+  // Extra columns are project-wide config, so they're read from the Parent entry
+  // (the same entry that holds the shared template folder) and apply to every
+  // sub-project/region under the framework.
+  const extraColumnNames = parseExtraColumnNames(parent);
+
+  return { isFramework: true, subProjects, childFolders, templateFolderId, templates, extraColumnNames };
 }
 
 // --- Framework: metadata for one chosen sub-project (companies, naming, options) ---
@@ -320,7 +393,9 @@ async function loadSubProjectMetadata(projectId, subProject, base) {
     .sort((a, b) => a.company.localeCompare(b.company));
 
   const naming = await loadNamingFromWip(token, projectId, wip.folderID);
-  const opts = await loadDocAttributeOptions(token, projectId, wip.folderID);
+  const opts = await loadDocAttributeOptions(
+    token, projectId, wip.folderID, base.extraColumnNames, naming.namingFields
+  );
   const scanRoots = deliverableRoots(base.childFolders || [], subProject.path);
   return { isFramework: true, ...naming, templates: base.templates || [], companies, scanRoots, ...opts };
 }

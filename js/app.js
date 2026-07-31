@@ -246,6 +246,15 @@ const App = (() => {
     Naming.numberField = findNumberFieldName(Naming.fields);
     Grid.setMetadata(meta);
 
+    // Extra columns are opt-in per project via TIDP_Extra_Columns on the framework
+    // list. A name that can't be matched to an ACC attribute is dropped — say so,
+    // otherwise a misconfigured column just silently never appears.
+    (meta.extraFields || []).forEach(f => {
+      if (f.unavailable) log(`Extra column "${f.name}" ignored — ${f.unavailable}.`, 'warn');
+    });
+    const shown = (meta.extraFields || []).filter(f => !f.unavailable);
+    if (shown.length) log(`Extra column(s) enabled: ${shown.map(f => f.name).join(', ')}.`, 'info');
+
     let companies = meta.companies || [];
     if (!state.canEditAll && state.userCompany) {
       companies = companies.filter(c => c.company.toLowerCase() === state.userCompany.toLowerCase());
@@ -529,14 +538,8 @@ const App = (() => {
     // Ensure rows have ids (older data / hand-edited JSON).
     state.data.rows = (state.data.rows || []).map(r => r.id ? r : { ...Grid.newRow(), ...r });
 
-    // Clear the transient "already exists in Forma" state — it's only meaningful
-    // for the session after a Check & Upload, and shouldn't lock rows on reopen.
-    state.data.rows.forEach(r => {
-      if (r.uploadSkipped) {
-        r.uploadSkipped = false;
-        if (r.uploadError && r.uploadError.indexOf('Already in Forma') === 0) r.uploadError = null;
-      }
-    });
+    // Note: the "Exists in Forma" state (uploadSkipped) is intentionally KEPT on
+    // reopen so it persists across reloads. Re-running Check & Upload refreshes it.
 
     applyTargetToRows();
     Grid.setRows(state.data.rows);
@@ -713,6 +716,9 @@ const App = (() => {
         }
       });
       Grid.render();
+      // Persist the freshly-checked "Exists" state so it survives a reload, even
+      // when there's nothing new to upload.
+      await saveNow(false);
       // Let the "Exists" greying paint before the blocking confirm dialog appears.
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
